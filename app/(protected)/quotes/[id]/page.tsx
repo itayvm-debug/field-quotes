@@ -133,7 +133,6 @@ export default async function QuoteViewPage({ params }: Props) {
     projectImageUrl = piData?.signedUrl ?? null
   }
   const projectImageCaption = ((quote as any).project_image_caption ?? '') as string
-  const projectImageFit = (((quote as any).project_image_fit ?? 'cover') as 'cover' | 'contain')
 
   const sortedItems = ((quote.quote_items ?? []) as Array<{
     id: string; item_number: number; description: string; unit: string
@@ -241,13 +240,13 @@ export default async function QuoteViewPage({ params }: Props) {
         {/* Project image */}
         {projectImageUrl && (
           <section className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="relative" style={{ height: 220 }}>
+            <div className="relative bg-gray-50" style={{ height: 220 }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={projectImageUrl}
                 alt={projectImageCaption || 'תמונת פרויקט'}
                 className="w-full h-full"
-                style={{ objectFit: projectImageFit }}
+                style={{ objectFit: 'contain' }}
               />
             </div>
             {projectImageCaption && (

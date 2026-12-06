@@ -16,8 +16,10 @@ interface Props {
   onAutoSave: () => Promise<string | null>
 }
 
-// 16:9 aspect ratio for project images
+// 16:9 aspect ratio for project images; a portrait photo gets a 3:4 portrait frame
+// (the PDF then places it beside the client details)
 const ASPECT = 16 / 9
+const PORTRAIT_ASPECT = 3 / 4
 
 export function ProjectImage({
   quoteId,
@@ -122,6 +124,7 @@ export function ProjectImage({
         <CropModal
           file={pendingFile}
           aspectRatio={ASPECT}
+          portraitAspectRatio={PORTRAIT_ASPECT}
           defaultFit={imageFit}
           onConfirm={handleCropDone}
           onCancel={() => setPendingFile(null)}
@@ -195,7 +198,7 @@ export function ProjectImage({
                   src={signedUrl}
                   alt={imageCaption || 'תמונת פרויקט'}
                   className="w-full h-full"
-                  style={{ objectFit: imageFit }}
+                  style={{ objectFit: 'contain' }}
                 />
               ) : (
                 <div className="w-full h-full bg-gray-100 animate-pulse" />

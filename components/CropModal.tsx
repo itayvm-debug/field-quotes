@@ -5,6 +5,8 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 interface Props {
   file: File
   aspectRatio: number          // width / height, e.g. 16/9 or 1
+  /** When set, a portrait source photo (taller than wide) is cropped to this ratio instead, e.g. 3/4 */
+  portraitAspectRatio?: number
   defaultFit?: 'cover' | 'contain'
   onConfirm: (blob: Blob, fit: 'cover' | 'contain') => void
   onCancel: () => void
@@ -38,7 +40,7 @@ function clampOffset(
   return { x: clamp(ox, -maxX, maxX), y: clamp(oy, -maxY, maxY) }
 }
 
-export function CropModal({ file, aspectRatio, defaultFit = 'cover', onConfirm, onCancel }: Props) {
+export function CropModal({ file, aspectRatio, portraitAspectRatio, defaultFit = 'cover', onConfirm, onCancel }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imgRef = useRef<HTMLImageElement | null>(null)
   const scaleRef = useRef(1)
@@ -49,8 +51,10 @@ export function CropModal({ file, aspectRatio, defaultFit = 'cover', onConfirm, 
   const [fit, setFit] = useState<'cover' | 'contain'>(defaultFit)
   const [ready, setReady] = useState(false)
   const [processing, setProcessing] = useState(false)
+  // Frame ratio: the default one, or the portrait one for a portrait photo (decided on load)
+  const [frameRatio, setFrameRatio] = useState(aspectRatio)
 
-  const frameH = Math.round(FRAME_W / aspectRatio)
+  const frameH = Math.round(FRAME_W / frameRatio)
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current
@@ -74,7 +78,10 @@ export function CropModal({ file, aspectRatio, defaultFit = 'cover', onConfirm, 
     const img = new Image()
     img.onload = () => {
       imgRef.current = img
-      const ms = computeMinScale(img.naturalWidth, img.naturalHeight, FRAME_W, frameH, fitRef.current)
+      const isPortrait = img.naturalHeight / img.naturalWidth >= 1.1
+      const r = portraitAspectRatio && isPortrait ? portraitAspectRatio : aspectRatio
+      setFrameRatio(r)
+      const ms = computeMinScale(img.naturalWidth, img.naturalHeight, FRAME_W, Math.round(FRAME_W / r), fitRef.current)
       scaleRef.current = ms
       offsetRef.current = { x: 0, y: 0 }
       setReady(true)
@@ -148,7 +155,7 @@ export function CropModal({ file, aspectRatio, defaultFit = 'cover', onConfirm, 
     if (!img || processing) return
     setProcessing(true)
 
-    const outputH = Math.round(OUTPUT_W / aspectRatio)
+    const outputH = Math.round(OUTPUT_W / frameRatio)
     const offscreen = document.createElement('canvas')
     offscreen.width = OUTPUT_W
     offscreen.height = outputH
@@ -169,7 +176,7 @@ export function CropModal({ file, aspectRatio, defaultFit = 'cover', onConfirm, 
       setProcessing(false)
       if (blob) onConfirm(blob, fitRef.current)
     }, 'image/jpeg', 0.92)
-  }, [aspectRatio, onConfirm, processing])
+  }, [frameRatio, onConfirm, processing])
 
   return (
     <div className="fixed inset-0 z-50 bg-black flex flex-col select-none" dir="rtl">

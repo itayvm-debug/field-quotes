@@ -8,7 +8,8 @@ import { htmlErrorPage, API_MESSAGES } from '@/lib/apiErrors'
 import type { PdfItem, PdfItemImage, PdfCreator } from '@/lib/pdf/QuotePDF'
 import { buildQuotePdfFilename } from '@/lib/share/shareQuotePdf'
 import { parsePriceAdjustments } from '@/lib/priceAdjustments'
-import { detectImageOrientation, type ImageOrientation } from '@/lib/imageOrientation'
+import { prepareProjectImage } from '@/lib/pdf/projectImage'
+import type { ImageOrientation } from '@/lib/imageOrientation'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,6 +87,8 @@ export async function GET(
   let projectImageOrientation: ImageOrientation = 'landscape'
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const projectImagePath = (quote as any).project_image_path as string | null
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const projectImageFit = (((quote as any).project_image_fit ?? 'cover') as 'cover' | 'contain')
   if (projectImagePath) {
     const [{ data: piData }, piFile] = await Promise.all([
       supabase.storage.from('quote-images').createSignedUrl(projectImagePath, 3600),
@@ -94,9 +97,12 @@ export async function GET(
     projectImageUrl = piData?.signedUrl ?? null
     if (projectImageUrl && piFile?.data) {
       try {
-        projectImageOrientation = detectImageOrientation(Buffer.from(await piFile.data.arrayBuffer()))
-      } catch {
-        // unreadable → keep the classic layout
+        const prepared = await prepareProjectImage(Buffer.from(await piFile.data.arrayBuffer()), projectImageFit)
+        projectImageOrientation = prepared.orientation
+        // A letterboxed portrait photo is replaced by its trimmed version
+        if (prepared.dataUrl) projectImageUrl = prepared.dataUrl
+      } catch (err) {
+        console.warn(`[pdf] quoteId=${id} project image orientation check failed:`, err)
       }
     }
   }
@@ -186,8 +192,7 @@ export async function GET(
       projectImageUrl,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       projectImageCaption: ((quote as any).project_image_caption ?? '') as string,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      projectImageFit: (((quote as any).project_image_fit ?? 'cover') as 'cover' | 'contain'),
+      projectImageFit,
       projectImageOrientation,
     })
 
