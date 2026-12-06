@@ -113,7 +113,13 @@ export interface QuotePDFProps {
   projectImageUrl?: string | null
   projectImageCaption?: string | null
   projectImageFit?: 'cover' | 'contain'
+  /** 'portrait' → image sits beside the client details instead of in its own block. */
+  projectImageOrientation?: 'portrait' | 'landscape'
 }
+
+// Portrait project photo beside the client details (3:4 frame)
+const PORTRAIT_IMAGE_W = 96
+const PORTRAIT_IMAGE_H = 128
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
@@ -521,6 +527,27 @@ const s = StyleSheet.create({
     textAlign: 'center',
     marginTop: 2,
   },
+  // Portrait photo: a side column inside the client card (left edge, RTL end)
+  clientCardRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  projectImageSide: {
+    width: PORTRAIT_IMAGE_W,
+    alignItems: 'center',
+  },
+  projectImageSideImg: {
+    width: PORTRAIT_IMAGE_W,
+    height: PORTRAIT_IMAGE_H,
+    borderRadius: 3,
+  },
+  projectImageSideCaption: {
+    fontSize: 7,
+    color: GRAY_TEXT,
+    textAlign: 'center',
+    marginTop: 2,
+    width: PORTRAIT_IMAGE_W,
+  },
 
   // ── Draft watermark ──────────────────────────────────────────────────────────
   watermarkContainer: {
@@ -887,6 +914,14 @@ function estimateProjectImageHeight(hasCaption: boolean): number {
   return 19 + 2 + 116 + (hasCaption ? 14 : 0) + 4
 }
 
+// Portrait photo sits inside the client card, so only the part of the image column
+// taller than the card's normal content (title ~19 + fields ~61 → ~80pt) adds height.
+// Uses ~70 instead of 80 to absorb the narrower text columns beside the image.
+function estimatePortraitImageExtraHeight(hasCaption: boolean): number {
+  const column = PORTRAIT_IMAGE_H + (hasCaption ? 12 : 0)
+  return Math.max(0, column - 70)
+}
+
 function splitItemsForPages(
   items: PdfItem[],
   firstBudget: number,
@@ -914,7 +949,8 @@ function splitItemsForPages(
 }
 
 // ── PDF Document ───────────────────────────────────────────────────────────────
-export function QuotePDF({ quote, items, company, logoUrl, creator, projectImageUrl, projectImageCaption, projectImageFit }: QuotePDFProps) {
+export function QuotePDF({ quote, items, company, logoUrl, creator, projectImageUrl, projectImageCaption, projectImageFit, projectImageOrientation }: QuotePDFProps) {
+  const portraitImage = !!projectImageUrl && projectImageOrientation === 'portrait'
   const isOverallMode = quote.pricing_mode === 'overall'
   const requiredItems = items.filter((i) => !i.is_optional)
   const hasOptional = items.some((i) => i.is_optional)
@@ -955,9 +991,12 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
   const PAGE_SAFETY_MARGIN      = 20
   // When a project image exists its block is rendered between client card and table,
   // increasing the first-page overhead by ~191–207pt (SectionTitle + 160pt image + optional caption).
-  const PROJECT_IMAGE_OVERHEAD  = projectImageUrl
-    ? estimateProjectImageHeight(!!projectImageCaption)
-    : 0
+  // A portrait image sits beside the client details instead → only its extra height counts.
+  const PROJECT_IMAGE_OVERHEAD  = !projectImageUrl
+    ? 0
+    : portraitImage
+      ? estimatePortraitImageExtraHeight(!!projectImageCaption)
+      : estimateProjectImageHeight(!!projectImageCaption)
   const FIRST_PAGE_OVERHEAD     = 261 + PROJECT_IMAGE_OVERHEAD
   const CONT_PAGE_OVERHEAD      = 79
   const PAGE_1_CAPACITY         = PAGE_USABLE - FIRST_PAGE_OVERHEAD
@@ -1419,7 +1458,20 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
         </View>
 
         <View style={s.body}>
-          <View style={s.sectionCard}>
+          <View style={[s.sectionCard, portraitImage ? s.clientCardRow : {}]}>
+            {portraitImage && projectImageUrl ? (
+              <View style={s.projectImageSide}>
+                <Image
+                  src={projectImageUrl}
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  style={[s.projectImageSideImg, { objectFit: (projectImageFit ?? 'cover') as any }]}
+                />
+                {projectImageCaption ? (
+                  <Text style={s.projectImageSideCaption}>{stripBidiControlChars(projectImageCaption)}</Text>
+                ) : null}
+              </View>
+            ) : null}
+            <View style={portraitImage ? { flex: 1 } : {}}>
             <SectionTitle>{'פרטי לקוח'}</SectionTitle>
             <View style={{ flexDirection: 'row', gap: 12 }}>
               <View style={{ flex: 1, gap: 4 }}>
@@ -1451,9 +1503,10 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
                 ) : null}
               </View>
             </View>
+            </View>
           </View>
 
-          {projectImageUrl && (
+          {projectImageUrl && !portraitImage && (
             <View style={s.projectImageBlock}>
               <SectionTitle>{'תמונת פרויקט'}</SectionTitle>
               <View style={s.projectImageInner}>

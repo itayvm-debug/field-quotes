@@ -8,6 +8,7 @@ import { htmlErrorPage, API_MESSAGES } from '@/lib/apiErrors'
 import type { PdfItem, PdfItemImage, PdfCreator } from '@/lib/pdf/QuotePDF'
 import { buildQuotePdfFilename } from '@/lib/share/shareQuotePdf'
 import { parsePriceAdjustments } from '@/lib/priceAdjustments'
+import { detectImageOrientation, type ImageOrientation } from '@/lib/imageOrientation'
 
 export const dynamic = 'force-dynamic'
 
@@ -80,15 +81,24 @@ export async function GET(
     }
   }
 
-  // Project image signed URL
+  // Project image signed URL + orientation (a portrait photo goes beside the client details)
   let projectImageUrl: string | null = null
+  let projectImageOrientation: ImageOrientation = 'landscape'
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const projectImagePath = (quote as any).project_image_path as string | null
   if (projectImagePath) {
-    const { data: piData } = await supabase.storage
-      .from('quote-images')
-      .createSignedUrl(projectImagePath, 3600)
+    const [{ data: piData }, piFile] = await Promise.all([
+      supabase.storage.from('quote-images').createSignedUrl(projectImagePath, 3600),
+      supabase.storage.from('quote-images').download(projectImagePath).catch(() => ({ data: null })),
+    ])
     projectImageUrl = piData?.signedUrl ?? null
+    if (projectImageUrl && piFile?.data) {
+      try {
+        projectImageOrientation = detectImageOrientation(Buffer.from(await piFile.data.arrayBuffer()))
+      } catch {
+        // unreadable → keep the classic layout
+      }
+    }
   }
 
   // Build items with signed image URLs
@@ -178,6 +188,7 @@ export async function GET(
       projectImageCaption: ((quote as any).project_image_caption ?? '') as string,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       projectImageFit: (((quote as any).project_image_fit ?? 'cover') as 'cover' | 'contain'),
+      projectImageOrientation,
     })
 
     resetPdfFonts()

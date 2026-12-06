@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import React from 'react'
 import { describe, it, expect } from 'vitest'
 import { renderToBuffer } from '@react-pdf/renderer'
@@ -61,6 +62,25 @@ async function render(props: Partial<QuotePDFProps> & { items: PdfItem[] }): Pro
   return renderToBuffer(el as any)
 }
 
+// Solid-colour RGB PNG of any size, as a data URL (stands in for a project photo)
+function pngDataUrl(width: number, height: number): string {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(body) >>> 0)
+    return Buffer.concat([len, body, crc])
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x88)])
+  const raw = Buffer.concat(Array.from({ length: height }, () => row))
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+  ])
+  return 'data:image/png;base64,' + png.toString('base64')
+}
+
 const pageCount = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type \/Page\b(?!s)/g) ?? []).length
 
 describe('BiDi text helpers', () => {
@@ -97,6 +117,24 @@ describe('QuotePDF rendering', () => {
   it('renders an empty quote and one without a creator', async () => {
     expect(pageCount(await render({ items: [] }))).toBe(1)
     expect(pageCount(await render({ items: shortItems, creator: null }))).toBe(1)
+  })
+
+  it('renders a portrait project photo beside the client details (short quote stays on one page)', async () => {
+    const pdf = await render({
+      items: shortItems,
+      projectImageUrl: pngDataUrl(45, 80), projectImageCaption: `חזית ${RLI}צפונית${PDI}`,
+      projectImageOrientation: 'portrait',
+    })
+    expect(pdf.subarray(0, 4).toString()).toBe('%PDF')
+    expect(pageCount(pdf)).toBe(1)
+  })
+
+  it('a portrait photo takes less page-1 space than the landscape block', async () => {
+    const img = pngDataUrl(45, 80)
+    const portrait = await render({ items: longItems, projectImageUrl: img, projectImageOrientation: 'portrait' })
+    const landscape = await render({ items: longItems, projectImageUrl: pngDataUrl(80, 45), projectImageOrientation: 'landscape' })
+    expect(pageCount(portrait)).toBeGreaterThanOrEqual(3)
+    expect(pageCount(portrait)).toBeLessThanOrEqual(pageCount(landscape))
   })
 
   // Regression: in a warm server instance a long quote rendered after a short
