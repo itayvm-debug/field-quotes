@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { reportClientError } from '@/lib/reportClientError'
 import type { CompanySettings } from '@/types'
 
 interface Props {
@@ -36,7 +37,8 @@ export function CompanySettingsForm({ initial, logoUrl: initialLogoUrl }: Props)
       .upload(path, file, { upsert: true })
 
     if (uploadErr) {
-      setError(`שגיאת העלאת לוגו: ${uploadErr.message}`)
+      setError('העלאת הלוגו נכשלה. ודא שהקובץ הוא תמונה ונסה שוב.')
+      reportClientError(`העלאת לוגו נכשלה: ${uploadErr.message}`, { context: { kind: 'company-logo' } })
       setUploadingLogo(false)
       return
     }
@@ -72,7 +74,8 @@ export function CompanySettingsForm({ initial, logoUrl: initialLogoUrl }: Props)
 
     setSaving(false)
     if (saveErr) {
-      setError(saveErr.message)
+      setError('שמירת הגדרות החברה נכשלה. התקלה נרשמה במערכת — נסה שוב.')
+      reportClientError(`שמירת הגדרות חברה נכשלה: ${saveErr.message}`, { context: { kind: 'company-settings' } })
     } else {
       setSuccess(true)
       setTimeout(() => setSuccess(false), 3000)

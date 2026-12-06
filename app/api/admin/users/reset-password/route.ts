@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { apiError, apiServerError, API_MESSAGES, authAdminMessage } from '@/lib/apiErrors'
 
 export const dynamic = 'force-dynamic'
 
@@ -7,26 +8,26 @@ export async function POST(req: NextRequest) {
   // Verify caller is authenticated and is admin
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return apiError(API_MESSAGES.unauthorized, 401)
 
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-  if (profile?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (profile?.role !== 'admin') return apiError(API_MESSAGES.forbidden, 403)
 
   // Parse body
   let body: unknown
   try {
     body = await req.json()
   } catch {
-    return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+    return apiError(API_MESSAGES.badRequest, 400)
   }
 
   const { target_user_id, new_password } = body as Record<string, unknown>
 
   if (!target_user_id || typeof target_user_id !== 'string') {
-    return NextResponse.json({ error: 'target_user_id is required' }, { status: 400 })
+    return apiError(API_MESSAGES.badRequest, 400)
   }
   if (!new_password || typeof new_password !== 'string') {
-    return NextResponse.json({ error: 'new_password is required' }, { status: 400 })
+    return apiError('יש להזין סיסמה חדשה.', 400)
   }
   if (new_password.length < 6) {
     return NextResponse.json({ error: 'הסיסמה קצרה מדי (לפחות 6 תווים)' }, { status: 400 })
@@ -48,8 +49,7 @@ export async function POST(req: NextRequest) {
     const { createAdminClient } = await import('@/lib/supabase/admin')
     adminClient = createAdminClient()
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ error: `שגיאת אתחול שרת: ${msg}` }, { status: 500 })
+    return apiServerError(e, { route: '/api/admin/users/reset-password', userId: user.id })
   }
 
   // Verify target user exists in auth.users
@@ -65,10 +65,9 @@ export async function POST(req: NextRequest) {
 
   // Do NOT echo the password back under any circumstances
   if (authErr) {
-    return NextResponse.json(
-      { error: `עדכון סיסמה נכשל: ${authErr.message}` },
-      { status: 500 }
-    )
+    const known = authAdminMessage(authErr.message)
+    if (known) return apiError(known, 400)
+    return apiServerError(authErr, { route: '/api/admin/users/reset-password', userId: user.id })
   }
 
   return NextResponse.json({ success: true })

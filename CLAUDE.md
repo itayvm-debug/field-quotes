@@ -18,6 +18,10 @@ Project facts (architecture, Supabase ref, Vercel, PDF internals, pitfalls): see
 - ENOMEM/OOM on Windows build is an environment issue — retry with `NODE_OPTIONS=--max-old-space-size=4096` before calling code broken.
 - UI changes: check in the browser (local dev or production) when possible; check console for errors.
 
+## User-facing text
+- Everything the user sees is Hebrew — including error messages. Never show a raw DB/auth/`error.message` (English) on screen.
+- API routes: `apiError(API_MESSAGES.x, status)` / `apiServerError(err, info)` (logs details to app_errors) from `lib/apiErrors.ts`; routes opened directly in the browser (PDF/Excel) use `htmlErrorPage`. Client failures: Hebrew `setError(...)` + `reportClientError(...)` with the technical message.
+
 ## Git / deploy
 - Branch `master` only; push to `origin master` triggers Vercel production deploy (project `field-quotes`, https://field-quotes.vercel.app).
 - After push: `vercel ls field-quotes` → wait for Ready on the new commit → `vercel inspect`/`vercel logs` if needed → verify the live site.

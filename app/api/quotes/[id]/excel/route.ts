@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import ExcelJS from 'exceljs'
 import { createClient } from '@/lib/supabase/server'
 import { parsePriceAdjustments, applyPriceAdjustments, adjustmentDisplayLabel } from '@/lib/priceAdjustments'
@@ -6,6 +6,8 @@ import { calcVat, calcTotal } from '@/lib/calculations'
 import { QUOTE_PRICING_TYPE_LABELS, STATUS_LABELS } from '@/types'
 import { parseNotes } from '@/lib/notesFormat'
 import { formatRevisionNumber } from '@/lib/revisionNumber'
+import { htmlErrorPage, API_MESSAGES } from '@/lib/apiErrors'
+import { logServerError } from '@/lib/errorLog'
 
 export const dynamic = 'force-dynamic'
 
@@ -188,7 +190,7 @@ export async function GET(
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return htmlErrorPage(API_MESSAGES.unauthorized, 401)
 
   // Fetch quote + items + item images
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -197,7 +199,7 @@ export async function GET(
     .select('*, quote_items(*, item_images(*))')
     .eq('id', id)
     .single()
-  if (qErr || !quote) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (qErr || !quote) return htmlErrorPage(API_MESSAGES.quoteNotFound, 404)
 
   // Company settings
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -713,8 +715,7 @@ export async function GET(
       },
     })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    console.error('[excel] generation error:', msg)
-    return NextResponse.json({ error: 'Excel generation failed', details: msg }, { status: 500 })
+    await logServerError(err, { route: `/api/quotes/${id}/excel`, userId: user.id, context: { kind: 'excel' } })
+    return htmlErrorPage('הפקת קובץ האקסל נכשלה. התקלה נרשמה במערכת — נסה שוב.', 500)
   }
 }

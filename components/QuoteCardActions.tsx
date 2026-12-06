@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { reportClientError } from '@/lib/reportClientError'
 import { prepareQuotePdfFile, sharePreparedFile, type PreparedShare } from '@/lib/share/shareQuotePdf'
 import {
   STATUS_LABELS, STATUS_COLORS, PAYMENT_STATUS_LABELS, PAYMENT_STATUS_COLORS,
@@ -173,7 +174,8 @@ export function QuoteCardActions({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const { error: statusErr } = await (supabase.from('quotes').update({ status: selectedStatus } as any).eq('id', quoteId))
         if (statusErr) {
-          setSaveError(`שגיאה: ${statusErr.message}`)
+          setSaveError('עדכון הסטטוס נכשל. התקלה נרשמה במערכת — נסה שוב.')
+          reportClientError(`עדכון סטטוס נכשל: ${statusErr.message}`, { context: { kind: 'card-status', quoteId } })
           setSaving(false)
           return
         }
@@ -238,7 +240,8 @@ export function QuoteCardActions({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { error: dbErr } = await (supabase.from('quotes').update(quotePayload as any).eq('id', quoteId))
     if (dbErr) {
-      setSaveError(`שגיאה: ${dbErr.message}`)
+      setSaveError('השמירה נכשלה. התקלה נרשמה במערכת — נסה שוב.')
+      reportClientError(`עדכון הצעה מכרטיס נכשל: ${dbErr.message}`, { context: { kind: 'card-update', quoteId } })
       setSaving(false)
       return
     }

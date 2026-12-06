@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { apiError, apiServerError, API_MESSAGES } from '@/lib/apiErrors'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,7 +13,7 @@ export async function GET(
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return apiError(API_MESSAGES.unauthorized, 401)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: approvals, error } = await (supabase as any)
@@ -21,7 +22,7 @@ export async function GET(
     .eq('quote_id', id)
     .order('created_at', { ascending: false })
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return apiServerError(error, { route: `/api/quotes/${id}/approvals`, userId: user.id })
 
   const withUrls = await Promise.all(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -44,7 +45,7 @@ export async function POST(
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return apiError(API_MESSAGES.unauthorized, 401)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: quote } = await (supabase as any)
@@ -53,13 +54,13 @@ export async function POST(
     .eq('id', quoteId)
     .single()
 
-  if (!quote) return NextResponse.json({ error: 'Quote not found' }, { status: 404 })
+  if (!quote) return apiError(API_MESSAGES.quoteNotFound, 404)
 
   const formData = await req.formData()
   const file = formData.get('file') as File | null
   const note = (formData.get('note') as string) ?? ''
 
-  if (!file) return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+  if (!file) return apiError('לא נבחר קובץ להעלאה.', 400)
 
   const ext = file.name.split('.').pop() ?? 'bin'
   const filename = `${crypto.randomUUID()}.${ext}`
@@ -75,7 +76,7 @@ export async function POST(
       upsert: false,
     })
 
-  if (uploadErr) return NextResponse.json({ error: uploadErr.message }, { status: 500 })
+  if (uploadErr) return apiServerError(uploadErr, { route: `/api/quotes/${quoteId}/approvals`, userId: user.id }, 'העלאת הקובץ נכשלה. התקלה נרשמה במערכת — נסה שוב.')
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: approval, error: dbErr } = await (supabase as any)
@@ -93,7 +94,7 @@ export async function POST(
 
   if (dbErr) {
     await adminClient.storage.from('quote-approvals').remove([storagePath])
-    return NextResponse.json({ error: dbErr.message }, { status: 500 })
+    return apiServerError(dbErr, { route: `/api/quotes/${quoteId}/approvals`, userId: user.id })
   }
 
   return NextResponse.json({ approval })

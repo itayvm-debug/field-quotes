@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { todayIso, addDaysIso, daysBetweenIso } from '@/lib/dates'
 import { logServerError } from '@/lib/errorLog'
+import { apiError, API_MESSAGES } from '@/lib/apiErrors'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,10 +21,10 @@ export async function POST(
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return apiError(API_MESSAGES.unauthorized, 401)
 
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-  if (profile?.role === 'viewer') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (profile?.role === 'viewer') return apiError(API_MESSAGES.forbidden, 403)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: src, error: srcErr } = await (supabase as any)
@@ -31,7 +32,7 @@ export async function POST(
     .select('*, quote_items(*)')
     .eq('id', id)
     .single()
-  if (srcErr || !src) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (srcErr || !src) return apiError(API_MESSAGES.quoteNotFound, 404)
 
   // Keep the original validity length, starting from today
   const today = todayIso()
@@ -66,7 +67,7 @@ export async function POST(
     await logServerError(new Error(`duplicate: quote insert failed: ${insErr?.message ?? 'no row'}`), {
       route: `/api/quotes/${id}/duplicate`, userId: user.id, context: { code: insErr?.code },
     })
-    return NextResponse.json({ error: 'Duplicate failed' }, { status: 500 })
+    return apiError('שכפול ההצעה נכשל. התקלה נרשמה במערכת — נסה שוב.', 500)
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -93,7 +94,7 @@ export async function POST(
       })
       // Don't leave a half-copied quote behind (quote delete is admin-only under RLS)
       await createAdminClient().from('quotes').delete().eq('id', created.id)
-      return NextResponse.json({ error: 'Duplicate failed' }, { status: 500 })
+      return apiError('שכפול ההצעה נכשל. התקלה נרשמה במערכת — נסה שוב.', 500)
     }
   }
 

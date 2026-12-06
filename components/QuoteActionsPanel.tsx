@@ -192,7 +192,8 @@ export function QuoteActionsPanel({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { error: dbErr } = await (supabase.from('quotes').update(payload as any).eq('id', quoteId))
     if (dbErr) {
-      setPaymentError(`שגיאה בשמירה: ${dbErr.message}`)
+      setPaymentError('שמירת פרטי התשלום נכשלה. התקלה נרשמה במערכת — נסה שוב.')
+      reportClientError(`שמירת תשלום נכשלה: ${dbErr.message}`, { context: { kind: 'payment-save', quoteId } })
     } else {
       resetOverpayDialog()
       router.refresh()

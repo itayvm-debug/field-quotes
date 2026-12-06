@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { apiError, apiServerError, API_MESSAGES } from '@/lib/apiErrors'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,16 +13,16 @@ export async function POST(
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return apiError(API_MESSAGES.unauthorized, 401)
 
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-  if (profile?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (profile?.role !== 'admin') return apiError(API_MESSAGES.forbidden, 403)
 
   const body = await req.json()
   const { action, admin_note } = body
 
   if (action !== 'approve' && action !== 'reject') {
-    return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
+    return apiError(API_MESSAGES.badRequest, 400)
   }
 
   const adminClient = createAdminClient()
@@ -36,7 +37,7 @@ export async function POST(
     .single()
 
   if (fetchErr || !request) {
-    return NextResponse.json({ error: 'Request not found or already reviewed' }, { status: 404 })
+    return apiError('הבקשה לא נמצאה או שכבר טופלה.', 404)
   }
 
   const now = new Date().toISOString()
@@ -62,7 +63,7 @@ export async function POST(
       .update(quotePayload)
       .eq('id', request.quote_id)
 
-    if (quoteErr) return NextResponse.json({ error: quoteErr.message }, { status: 500 })
+    if (quoteErr) return apiServerError(quoteErr, { route: '/api/admin/payment-requests/review', userId: user.id })
   }
 
   // Update the request status
@@ -77,7 +78,7 @@ export async function POST(
     })
     .eq('id', requestId)
 
-  if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 })
+  if (updateErr) return apiServerError(updateErr, { route: '/api/admin/payment-requests/review', userId: user.id })
 
   return NextResponse.json({ success: true })
 }

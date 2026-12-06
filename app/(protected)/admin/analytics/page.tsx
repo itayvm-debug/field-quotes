@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { logServerError } from '@/lib/errorLog'
 import { AnalyticsDashboard } from '@/components/AnalyticsDashboard'
 import type { RawQuote, RawProfile } from '@/lib/analytics/compute'
 
@@ -22,7 +23,7 @@ export default async function AdminAnalyticsPage() {
   ])
 
   if (quotesErr) {
-    console.error('[analytics] quotes fetch error:', quotesErr)
+    await logServerError(quotesErr, { route: '/admin/analytics', userId: user.id })
   }
 
   const quotes = (quotesRaw ?? []) as RawQuote[]
@@ -34,7 +35,7 @@ export default async function AdminAnalyticsPage() {
         {quotesErr ? (
           <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center">
             <p className="text-red-700 font-medium text-sm">שגיאה בטעינת נתונים</p>
-            <p className="text-red-500 text-xs mt-1">{quotesErr.message}</p>
+            <p className="text-red-500 text-xs mt-1">התקלה נרשמה במערכת. נסה לרענן את העמוד בעוד רגע.</p>
           </div>
         ) : (
           <AnalyticsDashboard quotes={quotes} profiles={profiles} />

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { apiError, apiServerError, API_MESSAGES } from '@/lib/apiErrors'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,10 +13,10 @@ export async function DELETE(
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return apiError(API_MESSAGES.unauthorized, 401)
 
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-  if (profile?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (profile?.role !== 'admin') return apiError(API_MESSAGES.forbidden, 403)
 
   const adminClient = createAdminClient()
 
@@ -27,7 +28,7 @@ export async function DELETE(
     .eq('quote_id', quoteId)
     .single()
 
-  if (fetchErr || !approval) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (fetchErr || !approval) return apiError('האישור לא נמצא.', 404)
 
   await adminClient.storage.from('quote-approvals').remove([approval.storage_path])
 
@@ -37,7 +38,7 @@ export async function DELETE(
     .delete()
     .eq('id', approvalId)
 
-  if (delErr) return NextResponse.json({ error: delErr.message }, { status: 500 })
+  if (delErr) return apiServerError(delErr, { route: '/api/quotes/approvals/delete', userId: user.id })
 
   return NextResponse.json({ success: true })
 }

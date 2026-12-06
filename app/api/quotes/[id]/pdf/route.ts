@@ -1,9 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import React from 'react'
 import { renderToBuffer } from '@react-pdf/renderer'
 import { createClient } from '@/lib/supabase/server'
 import { QuotePDF, resetPdfFonts } from '@/lib/pdf/QuotePDF'
 import { logServerError } from '@/lib/errorLog'
+import { htmlErrorPage, API_MESSAGES } from '@/lib/apiErrors'
 import type { PdfItem, PdfItemImage, PdfCreator } from '@/lib/pdf/QuotePDF'
 import { buildQuotePdfFilename } from '@/lib/share/shareQuotePdf'
 import { parsePriceAdjustments } from '@/lib/priceAdjustments'
@@ -22,7 +23,7 @@ export async function GET(
   } = await supabase.auth.getUser()
 
   if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return htmlErrorPage(API_MESSAGES.unauthorized, 401)
   }
 
   // Fetch quote + items + item images
@@ -33,7 +34,7 @@ export async function GET(
     .single()
 
   if (quoteErr || !quote) {
-    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    return htmlErrorPage(API_MESSAGES.quoteNotFound, 404)
   }
 
   // Fetch company settings
@@ -204,6 +205,6 @@ export async function GET(
       userId: user.id,
       context: { kind: 'pdf-render', quoteNumber: quote.quote_number, items: items.length },
     })
-    return NextResponse.json({ error: 'PDF generation failed' }, { status: 500 })
+    return htmlErrorPage('הפקת קובץ ה-PDF נכשלה. התקלה נרשמה במערכת — נסה שוב.', 500)
   }
 }

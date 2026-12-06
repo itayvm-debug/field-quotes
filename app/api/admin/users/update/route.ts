@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { apiError, apiServerError, API_MESSAGES } from '@/lib/apiErrors'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,17 +10,17 @@ const VALID_ROLES = ['user', 'admin', 'manager', 'viewer']
 export async function POST(req: NextRequest) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return apiError(API_MESSAGES.unauthorized, 401)
 
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-  if (profile?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (profile?.role !== 'admin') return apiError(API_MESSAGES.forbidden, 403)
 
   const body = await req.json()
   const { target_user_id, full_name, job_title, role, is_active } = body
 
-  if (!target_user_id) return NextResponse.json({ error: 'target_user_id required' }, { status: 400 })
+  if (!target_user_id) return apiError(API_MESSAGES.badRequest, 400)
   if (role !== undefined && !VALID_ROLES.includes(role)) {
-    return NextResponse.json({ error: 'Invalid role' }, { status: 400 })
+    return apiError('תפקיד לא תקין.', 400)
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
   if (is_active !== undefined) updates.is_active = Boolean(is_active)
 
   if (Object.keys(updates).length === 0) {
-    return NextResponse.json({ error: 'No fields to update' }, { status: 400 })
+    return apiError('לא נשלחו שדות לעדכון.', 400)
   }
 
   const adminClient = createAdminClient()
@@ -40,6 +41,6 @@ export async function POST(req: NextRequest) {
     .update(updates)
     .eq('id', target_user_id)
 
-  if (dbErr) return NextResponse.json({ error: dbErr.message }, { status: 500 })
+  if (dbErr) return apiServerError(dbErr, { route: '/api/admin/users/update', userId: user.id })
   return NextResponse.json({ success: true })
 }

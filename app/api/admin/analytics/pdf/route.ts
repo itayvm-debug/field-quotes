@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import React from 'react'
 import { renderToBuffer } from '@react-pdf/renderer'
 import { createClient } from '@/lib/supabase/server'
@@ -8,16 +8,18 @@ import { resetPdfFonts } from '@/lib/pdf/fonts'
 import { todayIso } from '@/lib/dates'
 import type { RejectedRow, OverpayRow } from '@/lib/pdf/AnalyticsPDF'
 import type { RawQuote, RawProfile } from '@/lib/analytics/compute'
+import { htmlErrorPage, API_MESSAGES } from '@/lib/apiErrors'
+import { logServerError } from '@/lib/errorLog'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return htmlErrorPage(API_MESSAGES.unauthorized, 401)
 
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-  if (profile?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (profile?.role !== 'admin') return htmlErrorPage(API_MESSAGES.forbidden, 403)
 
   const p = req.nextUrl.searchParams
   const opts = {
@@ -37,8 +39,8 @@ export async function GET(req: NextRequest) {
   ])
 
   if (qErr) {
-    console.error('[analytics/pdf] quotes fetch error:', qErr)
-    return NextResponse.json({ error: qErr.message }, { status: 500 })
+    await logServerError(qErr, { route: '/api/admin/analytics/pdf', userId: user.id })
+    return htmlErrorPage('הפקת קובץ ה-PDF נכשלה. התקלה נרשמה במערכת — נסה שוב.', 500)
   }
 
   const allQuotes = (quotesRaw ?? []) as RawQuote[]

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { apiError, apiServerError, API_MESSAGES } from '@/lib/apiErrors'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,11 +13,11 @@ export async function POST(
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return apiError(API_MESSAGES.unauthorized, 401)
 
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
   if (profile?.role === 'admin') {
-    return NextResponse.json({ error: 'Admin should update quotes directly' }, { status: 400 })
+    return apiError('מנהל מעדכן את התשלום ישירות בהצעה.', 400)
   }
 
   // Verify the user owns this quote
@@ -27,8 +28,8 @@ export async function POST(
     .eq('id', quoteId)
     .single()
 
-  if (!quote) return NextResponse.json({ error: 'Quote not found' }, { status: 404 })
-  if (quote.user_id !== user.id) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!quote) return apiError(API_MESSAGES.quoteNotFound, 404)
+  if (quote.user_id !== user.id) return apiError(API_MESSAGES.forbidden, 403)
   if (quote.status !== 'accepted') {
     return NextResponse.json({ error: 'ניתן לשלוח בקשת תשלום רק להצעות מאושרות' }, { status: 400 })
   }
@@ -87,7 +88,7 @@ export async function POST(
       })
       .eq('id', existing.id)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return apiServerError(error, { route: `/api/quotes/${quoteId}/payment-request`, userId: user.id })
     return NextResponse.json({ success: true, updated: true })
   }
 
@@ -101,7 +102,7 @@ export async function POST(
     if (insertErr.code === '23505') {
       return NextResponse.json({ error: 'כבר קיימת בקשת תשלום שממתינה לאישור אדמין' }, { status: 409 })
     }
-    return NextResponse.json({ error: insertErr.message }, { status: 500 })
+    return apiServerError(insertErr, { route: `/api/quotes/${quoteId}/payment-request`, userId: user.id })
   }
 
   return NextResponse.json({ success: true, updated: false })

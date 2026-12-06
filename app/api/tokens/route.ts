@@ -13,7 +13,7 @@ const MAX_ACTIVE_TOKENS = 5
 export async function POST(req: NextRequest) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return NextResponse.json({ error: 'unauthorized', message: 'פג תוקף ההתחברות. יש להתחבר מחדש למערכת.' }, { status: 401 })
 
   let name = ''
   try {
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   })
   if (error) {
     await logServerError(new Error(`token create failed: ${error.message}`), { route: '/api/tokens', userId: user.id })
-    return NextResponse.json({ error: 'failed' }, { status: 500 })
+    return NextResponse.json({ error: 'failed', message: 'יצירת המפתח נכשלה. התקלה נרשמה במערכת — נסה שוב.' }, { status: 500 })
   }
   return NextResponse.json({ token })
 }
