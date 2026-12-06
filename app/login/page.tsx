@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
 import { createClient } from '@/lib/supabase/client'
 import { loginIdentifierToEmail } from '@/lib/auth/username'
+import { classifyLoginError, LOGIN_MESSAGES, type LoginErrorLike } from '@/lib/authErrors'
 
 function LoginForm() {
   const router = useRouter()
@@ -23,14 +24,27 @@ function LoginForm() {
 
     const email = loginIdentifierToEmail(login)
     const supabase = createClient()
-    const { error: authError } = await supabase.auth.signInWithPassword({ email, password })
+    let authError: LoginErrorLike | null = null
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      authError = error
+    } catch (e) {
+      // Network failures can surface as a thrown TypeError ("Failed to fetch")
+      authError = { message: e instanceof Error ? e.message : String(e), name: e instanceof Error ? e.name : null }
+    }
 
     if (authError) {
-      setError(
-        authError.message.includes('Invalid login credentials')
-          ? 'אימייל או סיסמה שגויים'
-          : authError.message
-      )
+      const kind = classifyLoginError(authError)
+      setError(LOGIN_MESSAGES[kind])
+      if (kind === 'unavailable') {
+        // Record the outage for /admin/errors (fixed fields only — no credentials)
+        void fetch('/api/login-issue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: typeof authError.status === 'number' ? authError.status : null }),
+          keepalive: true,
+        }).catch(() => {})
+      }
       setLoading(false)
       return
     }

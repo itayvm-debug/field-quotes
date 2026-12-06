@@ -4,7 +4,9 @@ import { NextResponse, type NextRequest } from 'next/server'
 export async function proxy(request: NextRequest) {
   // AI-agent endpoint authenticates with a bearer token, not the session
   // cookie — the route itself rejects requests without a valid token.
-  if (request.nextUrl.pathname === '/api/mcp') {
+  // /api/login-issue is called from the login screen (before sign-in) and
+  // accepts only a fixed, rate-limited payload.
+  if (request.nextUrl.pathname === '/api/mcp' || request.nextUrl.pathname === '/api/login-issue') {
     return NextResponse.next()
   }
 
