@@ -5,7 +5,6 @@
 // so by its pixel size it looks landscape and became a narrow strip in the PDF.
 // For such images we trim the white bars and treat the photo as portrait.
 
-import sharp from 'sharp'
 import { detectImageOrientation, readImageDims, type ImageOrientation } from '@/lib/imageOrientation'
 
 export interface PreparedProjectImage {
@@ -23,6 +22,9 @@ export interface PreparedProjectImage {
 export async function trimWhiteSideBars(buf: Buffer): Promise<Buffer | null> {
   const orig = readImageDims(buf)
   if (!orig || orig.width <= orig.height) return null
+  // Loaded lazily: if the native module ever fails to load, only this trim is
+  // skipped (the caller falls back to the classic layout) — the PDF still renders.
+  const { default: sharp } = await import('sharp')
   const { data, info } = await sharp(buf)
     .rotate() // apply EXIF orientation first, like the PDF does
     .trim({ background: '#ffffff', threshold: 24 })
