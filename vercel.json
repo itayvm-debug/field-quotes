@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app/api/keep-awake/route.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "keep-awake": {
+      "schedule": "0 5,12,19 * * *",
+      "timezone": "Asia/Jerusalem",
+      "function": "api/keep-awake"
+    }
+  }
+}

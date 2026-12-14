@@ -120,4 +120,5 @@ Claude permissions: `.claude/settings.json` (project allowlist for routine npm/g
 ## Supabase sleeps when idle (free plan)
 - After several days without use the project goes to sleep; the first request wakes it and calls return **526** for about a minute (seen 2026-12-06 after 5 idle days and 2026-12-14 after 6). Sign: `pg_postmaster_start_time()` is a couple of minutes old and there are no logs before it.
 - `lib/serverWake.ts`: the login screen retries for up to 90 s. `proxy.ts` redirects to `/login?wait=1` when the session could not be checked, and the login screen returns to the dashboard by itself once auth answers.
+- **Prevention:** Vercel Schedule `keep-awake` (`vercel.json` → private function `app/api/keep-awake/route.ts` → `lib/keepAwake.ts`) runs three read-only queries at 05:00, 12:00 and 19:00 Israel time (Hobby: up to 15 min later). Check: `npx vercel@latest schedules executions list keep-awake --since 7d`. Failures also go to `app_errors`.
 - `app_errors` cannot record these outages while the DB is asleep — check the Supabase edge logs.
