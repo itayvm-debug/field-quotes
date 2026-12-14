@@ -1,11 +1,31 @@
 'use client'
 
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
 import { createClient } from '@/lib/supabase/client'
 import { loginIdentifierToEmail } from '@/lib/auth/username'
-import { classifyLoginError, LOGIN_MESSAGES, type LoginErrorLike } from '@/lib/authErrors'
+import { classifyLoginError, LOGIN_MESSAGES, LOGIN_WAKING_MESSAGE, type LoginErrorLike } from '@/lib/authErrors'
+import { isAuthServiceUp, retryWhileWaking } from '@/lib/serverWake'
+
+// Remembers an automatic return, so a partial outage cannot cause a reload loop
+const RETURN_KEY = 'login-auto-return'
+function returnedRecently(): boolean {
+  try { return Date.now() - Number(sessionStorage.getItem(RETURN_KEY) ?? 0) < 120_000 } catch { return true }
+}
+function markReturned() {
+  try { sessionStorage.setItem(RETURN_KEY, String(Date.now())) } catch { /* storage blocked */ }
+}
+
+async function signIn(email: string, password: string): Promise<LoginErrorLike | null> {
+  try {
+    const { error } = await createClient().auth.signInWithPassword({ email, password })
+    return error
+  } catch (e) {
+    // Network failures can surface as a thrown TypeError ("Failed to fetch")
+    return { message: e instanceof Error ? e.message : String(e), name: e instanceof Error ? e.name : null }
+  }
+}
 
 function LoginForm() {
   const router = useRouter()
@@ -16,6 +36,29 @@ function LoginForm() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  // The proxy sends signed-in users here with ?wait=1 when the server is asleep
+  const [waking, setWaking] = useState(searchParams.get('wait') === '1')
+
+  // Already signed in, server was asleep → wait for it and go back in, no password needed
+  useEffect(() => {
+    if (searchParams.get('wait') !== '1') return
+    let cancelled = false
+    const run = async () => {
+      const up = !returnedRecently() && await retryWhileWaking(isAuthServiceUp, {
+        shouldRetry: (ok) => !ok,
+        shouldStop: () => cancelled,
+      })
+      if (cancelled) return
+      if (up) {
+        markReturned()
+        window.location.replace('/dashboard')
+      } else {
+        setWaking(false)
+      }
+    }
+    void run()
+    return () => { cancelled = true }
+  }, [searchParams])
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -23,15 +66,12 @@ function LoginForm() {
     setError(null)
 
     const email = loginIdentifierToEmail(login)
-    const supabase = createClient()
-    let authError: LoginErrorLike | null = null
-    try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
-      authError = error
-    } catch (e) {
-      // Network failures can surface as a thrown TypeError ("Failed to fetch")
-      authError = { message: e instanceof Error ? e.message : String(e), name: e instanceof Error ? e.name : null }
-    }
+    const authError = await retryWhileWaking(() => signIn(email, password), {
+      shouldRetry: (err) => err !== null && classifyLoginError(err) === 'unavailable',
+      shouldStop: () => !navigator.onLine,
+      onWaiting: () => setWaking(true),
+    })
+    setWaking(false)
 
     if (authError) {
       const kind = classifyLoginError(authError)
@@ -134,6 +174,12 @@ function LoginForm() {
                 />
               </div>
 
+              {waking && (
+                <div role="status" className="bg-orange-50 border border-orange-100 text-orange-800 rounded-xl px-4 py-3 text-sm">
+                  {LOGIN_WAKING_MESSAGE}
+                </div>
+              )}
+
               {error && (
                 <div className="bg-red-50 border border-red-100 text-red-700 rounded-xl px-4 py-3 text-sm">
                   {error}
@@ -142,10 +188,10 @@ function LoginForm() {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || waking}
                 className="w-full bg-orange-600 text-white rounded-xl py-4 text-lg font-semibold disabled:opacity-60 active:bg-orange-700 transition-colors mt-2"
               >
-                {loading ? 'נכנס...' : 'כניסה'}
+                {waking ? 'ממתין לשרת...' : loading ? 'נכנס...' : 'כניסה'}
               </button>
             </form>
           </div>

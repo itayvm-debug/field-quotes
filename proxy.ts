@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { classifyLoginError } from '@/lib/authErrors'
 
 export async function proxy(request: NextRequest) {
   // AI-agent endpoint authenticates with a bearer token, not the session
@@ -36,6 +37,7 @@ export async function proxy(request: NextRequest) {
   // Refresh session — do not remove this call
   const {
     data: { user },
+    error: userError,
   } = await supabase.auth.getUser()
 
   const isLoginPage = request.nextUrl.pathname === '/login'
@@ -43,6 +45,10 @@ export async function proxy(request: NextRequest) {
   if (!user && !isLoginPage) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
+    url.search = ''
+    // Auth service unreachable (usually waking up), so the session could not be
+    // checked: the login screen waits and then returns here by itself.
+    if (userError && classifyLoginError(userError) === 'unavailable') url.searchParams.set('wait', '1')
     return NextResponse.redirect(url)
   }
 

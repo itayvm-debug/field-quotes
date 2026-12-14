@@ -20,6 +20,10 @@ export const LOGIN_MESSAGES: Record<LoginErrorKind, string> = {
   other: 'הכניסה נכשלה. נסה שוב, ואם זה חוזר פנה למנהל המערכת.',
 }
 
+/** Shown while the login screen keeps trying by itself (see lib/serverWake.ts). */
+export const LOGIN_WAKING_MESSAGE =
+  'השרת מתעורר אחרי זמן ללא שימוש. זה יכול לקחת עד דקה וחצי, והכניסה תמשיך לבד — אין צורך ללחוץ שוב.'
+
 export function classifyLoginError(err: LoginErrorLike | null | undefined): LoginErrorKind {
   if (!err) return 'other'
   const message = err.message ?? ''

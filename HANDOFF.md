@@ -116,3 +116,8 @@ Claude permissions: `.claude/settings.json` (project allowlist for routine npm/g
 ## Current state (2026-11-20)
 - `master` clean and in sync with origin; last feature commit `d2c9de6` (revisions, continuation hint, bidi sanitization), deployed to production 2026-11-03.
 - Work environment moved from VS Code Claude Code to Claude Desktop Code tab; runbook in `CLAUDE.md`, permissions in `.claude/settings.json`.
+
+## Supabase sleeps when idle (free plan)
+- After several days without use the project goes to sleep; the first request wakes it and calls return **526** for about a minute (seen 2026-12-06 after 5 idle days and 2026-12-14 after 6). Sign: `pg_postmaster_start_time()` is a couple of minutes old and there are no logs before it.
+- `lib/serverWake.ts`: the login screen retries for up to 90 s. `proxy.ts` redirects to `/login?wait=1` when the session could not be checked, and the login screen returns to the dashboard by itself once auth answers.
+- `app_errors` cannot record these outages while the DB is asleep — check the Supabase edge logs.
