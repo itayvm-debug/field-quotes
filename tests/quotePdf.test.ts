@@ -84,6 +84,8 @@ function pngDataUrl(width: number, height: number): string {
 // Renders and also returns the layout the optimizer chose (from its dev diagnostics)
 async function renderWithLayout(props: Partial<QuotePDFProps> & { items: PdfItem[] }) {
   const logged: unknown[][] = []
+  // Diagnostics are skipped when NODE_ENV=production (as in the Vercel build)
+  vi.stubEnv('NODE_ENV', 'test')
   const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { logged.push(args) })
   try {
     const pdf = await render(props)
@@ -95,6 +97,7 @@ async function renderWithLayout(props: Partial<QuotePDFProps> & { items: PdfItem
     return { pdf, selected: entry.selected, plannedPages: chosen.pageCount }
   } finally {
     spy.mockRestore()
+    vi.unstubAllEnvs()
   }
 }
 
