@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import React from 'react'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { renderToBuffer } from '@react-pdf/renderer'
 import {
   QuotePDF, resetPdfFonts, fixRtlText, stripBidiControlChars,
@@ -81,6 +81,44 @@ function pngDataUrl(width: number, height: number): string {
   return 'data:image/png;base64,' + png.toString('base64')
 }
 
+// Renders and also returns the layout the optimizer chose (from its dev diagnostics)
+async function renderWithLayout(props: Partial<QuotePDFProps> & { items: PdfItem[] }) {
+  const logged: unknown[][] = []
+  const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { logged.push(args) })
+  try {
+    const pdf = await render(props)
+    const entry = logged.find((a) => a[0] === '[pdf-layout-candidates]')?.[1] as
+      | { selected: string; candidates: { name: string; pageCount: number }[] }
+      | undefined
+    if (!entry) throw new Error('layout diagnostics not logged')
+    const chosen = entry.candidates.find((c) => c.name === entry.selected)!
+    return { pdf, selected: entry.selected, plannedPages: chosen.pageCount }
+  } finally {
+    spy.mockRestore()
+  }
+}
+
+// Real quote 14122026-01: six long Dekel-priced items. Page 1 had room for all of
+// them, but item 6 was pushed alone onto page 2 together with the totals.
+const dekelItems: PdfItem[] = [
+  'העתקת מגוף קיים - תוספת עבור התקנת מגוף/שסתום קוטר "4 על קו קיים, לרבות ניתוק וניקוז הקו הקיים ופירוק מגוף/שסתום ישן במידה ונדרש (דקל 57.021.0604)',
+  'חפירה בעבודת ידיים לגילוי מתקנים תת-קרקעיים (דקל 01.020.3050)\nחפירה משני צידי הקו לטובת הסטת הקו',
+  'פירוק שוחה ישנה ופינוי - פירוק תא ביקורת קוטר 100-125 ס"מ, עומק עד 1.75 מ\', לרבות מילוי הבור (דקל 51.010.0210)',
+  'אספקה והתקנה שוחת מגוף חדשה - שוחת בקרה עגולה טרומית קוטר פנימי 100 ס"מ, עומק עד 1.25 מ\', כולל תקרה ומכסה B125. (דקל 57.042.0020)',
+  'תוספת לשוחה מבטון בקוטר 100 ס"מ עבור תקרה כבדה ומכסה ב.ב. בקוטר 60 ס"מ לעומס 40 טון D400 במקום לעומס 12.5 טון B125 (דקל 57.043.0102)',
+  'תוספת עבור סמל למכסה ב.ב. קוטר 50 ס"מ או 60 ס"מ (דקל 57.043.0300)',
+].map((description, i) => item(i + 1, { description, unit: 'יח׳' }))
+const dekelQuote: PdfQuote = {
+  ...baseQuote, status: 'sent', vat_percentage: 0, payment_terms: '',
+  project_description: 'העתקת שוחת מגוף - דרך הרים, כיכר עין נטפים. ניתוח חריג שבוצע. מחירים לפי מחירון דקל לבנייה ותשתיות, מהדורת נובמבר 2026.',
+  exclusions: 'ההצעה אינה כוללת עבודות שלא צוינו במפורש.\nההצעה אינה כוללת טיפול בתשתיות נסתרות שלא סומנו מראש.\nההצעה כפופה לאישור המזמין ולתיאום גישה לאתר.',
+  price_adjustments: [
+    { id: 'a', type: 'addition', name: 'תוספת אילת', valueType: 'percentage', percentage: 9 },
+    { id: 'b', type: 'discount', name: 'הנחת מכרז', valueType: 'percentage', percentage: 4.5 },
+  ],
+}
+const signedCreator = { full_name: 'בודק מערכת', job_title: '', signature_url: pngDataUrl(120, 40) }
+
 const pageCount = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type \/Page\b(?!s)/g) ?? []).length
 
 describe('BiDi text helpers', () => {
@@ -135,6 +173,37 @@ describe('QuotePDF rendering', () => {
     const landscape = await render({ items: longItems, projectImageUrl: pngDataUrl(80, 45), projectImageOrientation: 'landscape' })
     expect(pageCount(portrait)).toBeGreaterThanOrEqual(3)
     expect(pageCount(portrait)).toBeLessThanOrEqual(pageCount(landscape))
+  })
+
+  it('keeps the whole item table and its totals on page 1; exclusions and signature go to page 2', async () => {
+    const { pdf, selected } = await renderWithLayout({ quote: dekelQuote, items: dekelItems, creator: signedCreator })
+    expect(selected).toBe('D-terms-detached-6')
+    expect(pageCount(pdf)).toBe(2)
+  })
+
+  it('a short quote whose closing block fits still uses one page', async () => {
+    const { selected } = await renderWithLayout({ quote: dekelQuote, items: dekelItems.slice(0, 2), creator: signedCreator })
+    expect(selected).toMatch(/^A/)
+  })
+
+  // Under-estimated row heights make react-pdf overflow a page on its own (an
+  // unplanned extra page, splitting the layout). The planned and rendered page
+  // counts must match for typical long quotes.
+  it('renders exactly the planned number of pages', async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...dekelItems[i % dekelItems.length], item_number: i + 1 }))
+    const cases: (Partial<QuotePDFProps> & { items: PdfItem[] })[] = [
+      { items: shortItems },
+      { items: longItems },
+      { quote: dekelQuote, items: dekelItems, creator: signedCreator },
+      { quote: dekelQuote, items: many(9), creator: signedCreator },
+      { quote: dekelQuote, items: many(14), creator: signedCreator },
+      { quote: dekelQuote, items: many(30), creator: signedCreator },
+      { quote: { ...dekelQuote, payment_terms: 'שוטף + 30' }, items: longItems.slice(0, 12), creator: signedCreator },
+    ]
+    for (const props of cases) {
+      const { pdf, plannedPages, selected } = await renderWithLayout(props)
+      expect(pageCount(pdf), `${props.items.length} items, layout ${selected}`).toBe(plannedPages)
+    }
   })
 
   // Regression: in a warm server instance a long quote rendered after a short

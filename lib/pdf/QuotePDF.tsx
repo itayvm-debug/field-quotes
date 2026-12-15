@@ -801,10 +801,11 @@ const LAYOUT = {
   // Buffer reduced 6→4: react-pdf sub-pixel rounding accounted for, no hidden margin-bottom on rows.
   itemRowBase:          24,
   descLineHeight:       13,   // Heebo fontSize 8.5 × 1.5
-  // 222pt effective desc column width / 5.5pt avg Hebrew char ≈ 40 chars/line.
-  // 42 chars keeps ~5% conservative margin without over-estimating medium descriptions.
-  // Previous value of 36 caused 13pt phantom second lines for descriptions of 37–42 chars.
-  descCharsPerLine:     42,
+  // 222pt effective desc column width. Measured on a real quote (Dekel-style Hebrew
+  // with numbers): full lines hold ~54 chars. 48 keeps ~10% margin for word wrapping.
+  // 42 over-estimated long descriptions by ~35% and left page 1 a third empty.
+  // Explicit line breaks are counted separately (see estimateTextLines).
+  descCharsPerLine:     48,
   optionalLabelHeight:  10,   // optionalLabel fontSize 6.5 + marginBottom:1
   // notesRow: paddingTop:2 + paddingBottom:4 = 6pt; label "הערה" at 7.5×1.5≈11pt
   notesBase:            17,   // 6 (padding) + 11 (label line)
@@ -818,8 +819,16 @@ const LAYOUT = {
   imagesPerRow:          7,   // floor((527pt – gap overhead) / (64+4)pt per slot)
 } as const
 
+// Rendered line count of a text block: every explicit line break starts a new line,
+// and each paragraph wraps by its own length.
+function estimateTextLines(text: string, charsPerLine: number): number {
+  return text
+    .split(/\r?\n/)
+    .reduce((acc, line) => acc + Math.max(1, Math.ceil(line.length / charsPerLine)), 0)
+}
+
 function estimateItemHeight(item: PdfItem): number {
-  const descLines = Math.max(1, Math.ceil(item.description.length / LAYOUT.descCharsPerLine))
+  const descLines = estimateTextLines(item.description, LAYOUT.descCharsPerLine)
   let h = LAYOUT.itemRowBase + (descLines - 1) * LAYOUT.descLineHeight
   if (item.is_optional) h += LAYOUT.optionalLabelHeight
   if (item.notes) {
@@ -855,7 +864,10 @@ function estimateItemHeight(item: PdfItem): number {
 //   Signature: border:1+paddingTop:(compact?4:6)+greeting:15+name:14+company:13+
 //     imageH:40+marginBottom:(compact?3:6)
 //     With image: 95pt normal / 90pt compact; without image: 55pt normal / 46pt compact
-function estimateClosingBlockHeight({
+// The closing block has two parts that can sit on different pages:
+//   money — summary box, payment terms, optional-items footnote
+//   terms — exclusions and signature
+function estimateClosingParts({
   adjCount,
   hasOptionalItems,
   paymentTermsText,
@@ -871,7 +883,7 @@ function estimateClosingBlockHeight({
   hasSignature: boolean
   hasSignatureImage: boolean
   compact?: boolean
-}): number {
+}): { moneyH: number; termsH: number } {
   // summaryBox: 2 regular rows (subtotal + VAT) + 1 total row + overhead
   let summaryBoxH = 2 * 22 + 25 + 10
   if (adjCount > 0) summaryBoxH += (adjCount + 1) * 22  // adj rows + "after adj" row
@@ -880,7 +892,7 @@ function estimateClosingBlockHeight({
   // paymentTerms column (~307pt wide, ~56 chars/line)
   let payTermsH = 0
   if (paymentTermsText) {
-    const lines = Math.max(1, Math.ceil(paymentTermsText.length / 56))
+    const lines = estimateTextLines(paymentTermsText, 56)
     payTermsH = 14 + lines * 13  // overhead(termLabel:12 + paddingTop:2) + lines
   }
 
@@ -894,7 +906,7 @@ function estimateClosingBlockHeight({
   let exclusionsH = 0
   if (exclusionsText) {
     const overhead = compact ? 18 : 28  // border+paddingTop+marginTop+marginBottom+label
-    const lines = Math.max(1, Math.ceil(exclusionsText.length / 96))
+    const lines = estimateTextLines(exclusionsText, 96)
     exclusionsH = overhead + lines * 13
   }
 
@@ -904,7 +916,12 @@ function estimateClosingBlockHeight({
     signatureH = hasSignatureImage ? (compact ? 90 : 95) : (compact ? 46 : 55)
   }
 
-  return firstRowH + optFootnoteH + exclusionsH + signatureH
+  return { moneyH: firstRowH + optFootnoteH, termsH: exclusionsH + signatureH }
+}
+
+function estimateClosingBlockHeight(args: Parameters<typeof estimateClosingParts>[0]): number {
+  const { moneyH, termsH } = estimateClosingParts(args)
+  return moneyH + termsH
 }
 
 // Estimates the height of the project image block on page 1.
@@ -1021,6 +1038,7 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
   }
   const closingBlockH        = estimateClosingBlockHeight({ ..._closingArgs, compact: false })
   const compactClosingBlockH = estimateClosingBlockHeight({ ..._closingArgs, compact: true })
+  const { moneyH: closingMoneyH, termsH: closingTermsH } = estimateClosingParts({ ..._closingArgs, compact: false })
 
   // B (summary-detached) is only valid when page 1 is nearly full. If more unused
   // height than this remains, C (lastItemWithSummary) is preferred — it looks better.
@@ -1037,6 +1055,11 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
   //   B  — summary-detached: all items on page 1, summary-only continuation page.
   //        Only valid when A/AC don't fit, all items fit page 1, AND page 1 is
   //        nearly full (unusedH ≤ SUMMARY_ONLY_UNUSED_MAX). Prevents a sparse page 1.
+  //   D  — terms-detached: same item split as C, but only the money part (totals,
+  //        payment terms) stays on the last items page; exclusions + signature move
+  //        to a closing page. Valid when the whole closing block doesn't fit there but
+  //        the money part does. Beats C's lone-item split: the item table and its
+  //        totals stay together instead of one item being pushed to a new page.
   //
   // Score weights (lower = better):
   //   0       A  — single page, normal
@@ -1044,6 +1067,7 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
   //   +1000   per extra page beyond 1
   //   +200    when last items page has exactly 1 item (lone-item penalty)
   //   +50     when summary is alone on a continuation page (B)
+  //   +30     when exclusions + signature are on a closing page (D)
   //   +0.1    per unused pt on page 1 (tie-breaker)
   //   Infinity for invalid candidates
 
@@ -1147,7 +1171,47 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
     }
   })()
 
-  const layoutCandidates = [cA, cAC, cC, cB]
+  // Candidate D: C's item split, totals on the last items page, terms on a closing page
+  const cD = (() => {
+    const split = splitItemsForPages(
+      items,
+      FIRST_PAGE_ITEMS_BUDGET - CONTINUATION_HINT_HEIGHT,
+      CONT_PAGE_ITEMS_BUDGET - CONTINUATION_HINT_HEIGHT,
+    )
+    const lastIdx = split.length - 1
+    const lastPageCap = lastIdx === 0 ? PAGE_1_CAPACITY - CLOSING_SAFETY_MARGIN : CONT_PAGE_ITEMS_BUDGET
+    const lastPageH = split[lastIdx].reduce((acc, it) => acc + estimateItemHeight(it), 0)
+    const wholeClosingFits = lastPageH + closingBlockH <= (lastIdx === 0 ? PAGE_1_CAPACITY : CONT_PAGE_ITEMS_BUDGET)
+    // The "continued on next page" hint sits under the totals
+    const moneyFits = lastPageH + closingMoneyH + CONTINUATION_HINT_HEIGHT <= lastPageCap
+    const valid = closingTermsH > 0 && !wholeClosingFits && moneyFits
+    const page1H = split[0].reduce((acc, it) => acc + estimateItemHeight(it), 0)
+    const unusedPage1H = Math.max(0, PAGE_1_CAPACITY - page1H - (lastIdx === 0 ? closingMoneyH : 0))
+    return {
+      name: `D-terms-detached-${split.map((p) => p.length).join('-')}`,
+      valid,
+      rejectionReason: valid
+        ? ''
+        : closingTermsH === 0
+          ? 'no exclusions or signature'
+          : wholeClosingFits
+            ? 'whole closing block fits (C is better)'
+            : `lastPage(${Math.round(lastPageH)}) + money(${Math.round(closingMoneyH)}) > cap(${lastPageCap})`,
+      pages: (valid ? split : [[]]) as PdfItem[][],
+      summaryDetached: false,
+      termsDetached: true,
+      compact: false,
+      score: valid ? split.length * 1000 + 30 + unusedPage1H * 0.1 : Infinity,
+    }
+  })()
+
+  const layoutCandidates = [
+    { ...cA, termsDetached: false },
+    { ...cAC, termsDetached: false },
+    { ...cC, termsDetached: false },
+    { ...cB, termsDetached: false },
+    cD,
+  ]
   const selectedLayout = layoutCandidates.reduce((best, c) => (c.score < best.score ? c : best))
 
   // Dev-mode: layout candidate diagnostics (stripped in production)
@@ -1158,7 +1222,7 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
         name: c.name,
         valid: c.valid,
         score: isFinite(c.score) ? Math.round(c.score * 10) / 10 : 'Infinity',
-        pageCount: c.valid ? c.pages.length + (c.summaryDetached ? 1 : 0) : 0,
+        pageCount: c.valid ? c.pages.length + (c.summaryDetached || c.termsDetached ? 1 : 0) : 0,
         pages: c.valid
           ? c.pages.map((p, i) => {
               const usedH = p.reduce((acc, it) => acc + estimateItemHeight(it), 0)
@@ -1170,6 +1234,7 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
                 availableHeight: availH,
                 unusedHeight: Math.round(availH - usedH),
                 hasSummary: !c.summaryDetached && i === c.pages.length - 1,
+                termsOnClosingPage: c.termsDetached,
                 isSummaryOnly: c.summaryDetached,
               }
             })
@@ -1189,6 +1254,7 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
   const itemPages = selectedLayout.pages
   const summaryDetached = selectedLayout.summaryDetached
   const summaryCompact = selectedLayout.compact
+  const termsDetached = selectedLayout.termsDetached
 
   const itemPageOffsets = itemPages.map((_, i) =>
     itemPages.slice(0, i).reduce((acc, p) => acc + p.length, 0)
@@ -1258,8 +1324,17 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
   // Summary + payment terms side-by-side + exclusions + signature.
   // Rendered only on the last page. compact=true tightens vertical gaps by ~20pt
   // to help borderline quotes fit on a single page.
+  // Split into the money part (totals, payment terms) and the terms part
+  // (exclusions, signature) so layout D can put the terms on a closing page.
   const renderSummaryBlock = (compact = false) => (
     <View wrap={false}>
+      {renderMoneyPart(compact)}
+      {renderTermsPart(compact)}
+    </View>
+  )
+
+  const renderMoneyPart = (compact = false) => (
+    <>
       <View style={{ flexDirection: 'row', gap: 12, marginBottom: compact ? 2 : 6, alignItems: 'flex-start' }}>
         <View style={s.summaryBox}>
           <View style={s.summaryRow}>
@@ -1323,6 +1398,11 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
           </Text>
         </View>
       )}
+    </>
+  )
+
+  const renderTermsPart = (compact = false) => (
+    <>
       {quote.exclusions ? (
         <View style={{ borderTopWidth: 1, borderTopColor: GRAY_MID, paddingTop: compact ? 2 : 5, marginTop: compact ? 1 : 4, marginBottom: compact ? 2 : 6 }}>
           <Text style={s.termLabel}>{'החרגות / הערות'}</Text>
@@ -1342,8 +1422,27 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
           ) : null}
         </View>
       ) : null}
-    </View>
+    </>
   )
+
+  const hasSignatureBlock = !!(creator && quote.status !== 'draft')
+  const termsHintText = quote.exclusions && hasSignatureBlock
+    ? 'החרגות וחתימה בעמוד הבא'
+    : quote.exclusions ? 'החרגות בעמוד הבא' : 'חתימה בעמוד הבא'
+
+  // Last items page: whole closing block, or only the money part when the terms
+  // go to a closing page (layout D)
+  const renderLastPageClosing = () =>
+    termsDetached ? (
+      <View wrap={false}>
+        {renderMoneyPart()}
+        <View style={s.continuationHint}>
+          <Text style={s.continuationHintText}>{termsHintText}</Text>
+        </View>
+      </View>
+    ) : (
+      renderSummaryBlock(summaryCompact)
+    )
 
   // ── Shared per-page elements ───────────────────────────────────────────────
   // Footer — position:absolute places it at bottom of each Page automatically.
@@ -1533,7 +1632,7 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
             </View>
           )}
 
-          {itemPages.length === 1 && !summaryDetached && renderSummaryBlock(summaryCompact)}
+          {itemPages.length === 1 && !summaryDetached && renderLastPageClosing()}
         </View>
 
         {renderWatermark()}
@@ -1563,7 +1662,7 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
                   <Text style={s.continuationHintText}>{'המשך סעיפים בעמוד הבא'}</Text>
                 </View>
               )}
-              {isLastPage && !summaryDetached && renderSummaryBlock(summaryCompact)}
+              {isLastPage && !summaryDetached && renderLastPageClosing()}
             </View>
 
             {renderWatermark()}
@@ -1571,6 +1670,19 @@ export function QuotePDF({ quote, items, company, logoUrl, creator, projectImage
           </Page>
         )
       })}
+
+      {/* Terms page (layout D): exclusions + signature after the totals page */}
+      {termsDetached && (
+        <Page size="A4" style={s.page}>
+          {renderContinuationHeader()}
+          <View style={{ paddingHorizontal: 28 }}>
+            <Text style={s.continuationLabel}>{'המשך הצעת המחיר‏'}</Text>
+            <View wrap={false}>{renderTermsPart()}</View>
+          </View>
+          {renderWatermark()}
+          {renderFooter()}
+        </Page>
+      )}
 
       {/* Closing page: shown when the closing block doesn't fit on the last items page */}
       {summaryDetached && (

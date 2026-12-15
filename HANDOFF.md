@@ -78,6 +78,8 @@ Claude permissions: `.claude/settings.json` (project allowlist for routine npm/g
 ## PDF generation (lib/pdf/QuotePDF.tsx) — handle with care
 - Rendered in `app/api/quotes/[id]/pdf/route.ts` with `renderToBuffer`; `next.config.ts` lists react-pdf packages in `serverExternalPackages` — keep it.
 - **Custom pagination**: items are split across explicit `<Page>`s using `estimateItemHeight` / `estimateClosingBlockHeight` / `splitItemsForPages` and the `LAYOUT` constants + page budgets (`PAGE_USABLE=801`, overheads, safety margins). Style changes that affect item height must update `LAYOUT` so estimates stay in sync. Do not refactor this wholesale.
+  - Layout candidates A / AC / B / C / D are scored and the lowest wins. **D** (terms-detached): when the whole closing block doesn't fit on the last items page but the totals do, the item table + totals stay together and exclusions + signature move to a closing page, so a lone item is never pushed onto a new page (user's choice, 2026-12-15).
+  - `tests/quotePdf.test.ts` checks that the rendered page count equals the planned one. A mismatch means the height estimates are too low and react-pdf overflowed a page on its own.
 - Each ItemBlock is `wrap={false}` (kept whole); item images flow outside it.
 - Non-last item pages show the hint **"המשך סעיפים בעמוד הבא"** (`CONTINUATION_HINT_HEIGHT` is reserved in the budget).
 - **BiDi**: `stripBidiControlChars` removes LRM/RLM/LRE–RLO/LRI–PDI before rendering; react-pdf draws them as visible garbage. `fixRtlText` strips first, then appends one RLM per line; all user text in the PDF goes through one of them.
