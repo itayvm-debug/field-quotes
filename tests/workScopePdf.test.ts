@@ -5,7 +5,7 @@ import { renderToBuffer } from '@react-pdf/renderer'
 import { WorkScopePDF } from '@/lib/pdf/WorkScopePDF'
 import { resetPdfFonts } from '@/lib/pdf/fonts'
 import { buildWorkScope } from '@/lib/workScope'
-import { buildWorkScopeFilename } from '@/lib/share/shareQuotePdf'
+import { buildWorkScopeFilename, inlineDisposition } from '@/lib/share/shareQuotePdf'
 
 const texts: [string, string, number, string][] = [
   ['העתקת מגוף קיים - התקנת מגוף/שסתום קוטר "4 על קו קיים, לרבות ניתוק וניקוז הקו הקיים ופירוק מגוף ישן במידה ונדרש (דקל 57.021.0604)', 'יח׳', 1, ''],
@@ -48,8 +48,14 @@ describe('WorkScopePDF', () => {
       fs.writeFileSync(`${process.env.PDF_OUT}/scope_long.pdf`, long)
     }
   })
-  it('has a filename that does not mention a quote', () => {
-    expect(buildWorkScopeFilename('14122026-01')).toBe('natan-valdman-work-scope-14122026-01.pdf')
-    expect(buildWorkScopeFilename(null)).toBe('natan-valdman-work-scope.pdf')
+  it('has a Hebrew filename without characters Windows forbids', () => {
+    expect(buildWorkScopeFilename('14122026-01', 'החברה הכלכלית אילת (חכ"א)')).toBe('תכולת עבודה - החברה הכלכלית אילת (חכא) - 14122026-01.pdf')
+    expect(buildWorkScopeFilename(null, null)).toBe('תכולת עבודה.pdf')
+  })
+  it('sends the Hebrew name in a valid header', () => {
+    const name = buildWorkScopeFilename('14122026-01', 'לקוח (א)')
+    const header = new Headers({ 'Content-Disposition': inlineDisposition(name, 'work-scope.pdf') }).get('Content-Disposition')!
+    expect(header).toMatch(/^[\x20-\x7e]+$/)
+    expect(decodeURIComponent(header.split("filename*=UTF-8''")[1])).toBe(name)
   })
 })

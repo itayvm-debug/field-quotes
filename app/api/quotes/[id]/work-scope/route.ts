@@ -6,7 +6,7 @@ import { WorkScopePDF } from '@/lib/pdf/WorkScopePDF'
 import { resetPdfFonts } from '@/lib/pdf/fonts'
 import { prepareProjectImage } from '@/lib/pdf/projectImage'
 import { buildWorkScope } from '@/lib/workScope'
-import { buildWorkScopeFilename } from '@/lib/share/shareQuotePdf'
+import { buildWorkScopeFilename, inlineDisposition } from '@/lib/share/shareQuotePdf'
 import { todayIso } from '@/lib/dates'
 import { logServerError } from '@/lib/errorLog'
 import { htmlErrorPage, API_MESSAGES } from '@/lib/apiErrors'
@@ -92,7 +92,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return new Response(new Blob([buffer as any], { type: 'application/pdf' }), {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="${buildWorkScopeFilename(quote.quote_number)}"`,
+        'Content-Disposition': inlineDisposition(buildWorkScopeFilename(quote.quote_number, quote.client_name), 'work-scope.pdf'),
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
       },

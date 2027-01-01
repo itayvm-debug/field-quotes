@@ -17,10 +17,24 @@ export type QuoteDocument = 'quote' | 'work-scope'
 export const documentApiUrl = (quoteId: string, doc: QuoteDocument = 'quote') =>
   `/api/quotes/${quoteId}/${doc === 'work-scope' ? 'work-scope' : 'pdf'}`
 
-// Format: natan-valdman-work-scope-{number}.pdf
-export function buildWorkScopeFilename(number: string | null | undefined): string {
-  const num = number ? number.replace(/[/\\:*?"<>|]/g, '').trim().slice(0, 60) : ''
-  return num ? `natan-valdman-work-scope-${num}.pdf` : 'natan-valdman-work-scope.pdf'
+// Hebrew on purpose — the file is forwarded to site supervisors.
+// Format: תכולת עבודה - {client} - {number}.pdf
+export function buildWorkScopeFilename(number: string | null | undefined, clientName?: string | null): string {
+  const part = (text: string | null | undefined) =>
+    (text ?? '')
+      .replace(/[/\\:*?"<>|\u0000-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60)
+      .trim()
+  return `${['תכולת עבודה', part(clientName), part(number)].filter(Boolean).join(' - ')}.pdf`
+}
+
+// Headers are ASCII-only, so a Hebrew name goes in filename* (RFC 5987), with an
+// ASCII fallback for clients that don't read it.
+export function inlineDisposition(filename: string, asciiFallback: string): string {
+  const encoded = encodeURIComponent(filename).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+  return `inline; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`
 }
 
 // Single source of truth for PDF filenames — used by the API route (Content-Disposition),
@@ -62,7 +76,7 @@ export async function prepareQuotePdfFile(
 
   const pdfBlob = new Blob([arrayBuffer], { type: 'application/pdf' })
   const filename = doc === 'work-scope'
-    ? buildWorkScopeFilename(quoteNumber)
+    ? buildWorkScopeFilename(quoteNumber, clientName)
     : buildQuotePdfFilename(quoteNumber, revisionNumber)
   const file = new File([pdfBlob], filename, { type: 'application/pdf' })
 
