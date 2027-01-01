@@ -1,18 +1,19 @@
 'use client'
 
 import { useState } from 'react'
-import { prepareQuotePdfFile, sharePreparedFile, type PreparedShare } from '@/lib/share/shareQuotePdf'
+import { prepareQuotePdfFile, sharePreparedFile, type PreparedShare, type QuoteDocument } from '@/lib/share/shareQuotePdf'
 
 interface Props {
   quoteId: string
   quoteNumber: string | null
   companyName: string
   clientName?: string | null
+  doc?: QuoteDocument
 }
 
 type State = 'idle' | 'preparing' | 'ready' | 'sharing' | 'error' | 'no-support'
 
-export function PdfShareButton({ quoteId, quoteNumber, companyName, clientName }: Props) {
+export function PdfShareButton({ quoteId, quoteNumber, companyName, clientName, doc = 'quote' }: Props) {
   const [state, setState] = useState<State>('idle')
   const [prepared, setPrepared] = useState<PreparedShare | null>(null)
 
@@ -20,7 +21,7 @@ export function PdfShareButton({ quoteId, quoteNumber, companyName, clientName }
   const handlePrepare = async () => {
     setState('preparing')
     try {
-      const p = await prepareQuotePdfFile(quoteId, quoteNumber, clientName, companyName)
+      const p = await prepareQuotePdfFile(quoteId, quoteNumber, clientName, companyName, undefined, doc)
       setPrepared(p)
       setState('ready')
     } catch {

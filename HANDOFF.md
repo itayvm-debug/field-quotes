@@ -27,6 +27,8 @@ app/api/admin/           users/{create,update,reset-password}, payment-requests/
 app/login, app/actions/auth.ts (logout), app/manifest.ts (PWA)
 components/              QuoteForm (main editor, saves + bumps revision), QuoteItemCard, ReorderItemsModal,
                          ItemImages, ProjectImage, PriceAdjustmentsEditor, PdfShareButton, DashboardList, ...
+lib/workScope.ts         quote → price-free work scope (field allow-list + free-text cleaning)
+lib/pdf/WorkScopePDF.tsx "תכולת עבודה" PDF for site supervisors (natural page flow)
 lib/pdf/QuotePDF.tsx     quote PDF document + custom pagination (≈1500 lines)
 lib/pdf/AnalyticsPDF.tsx admin analytics PDF
 lib/calculations.ts      subtotal/VAT/total, getQuoteBaseTotal (items vs overall)
@@ -77,6 +79,7 @@ Claude permissions: `.claude/settings.json` (project allowlist for routine npm/g
 
 ## PDF generation (lib/pdf/QuotePDF.tsx) — handle with care
 - Rendered in `app/api/quotes/[id]/pdf/route.ts` with `renderToBuffer`; `next.config.ts` lists react-pdf packages in `serverExternalPackages` — keep it.
+- **Work scope ("תכולת עבודה")**: a separate document for site supervisors, at `/quotes/[id]/work-scope` (preview + share) and `/api/quotes/[id]/work-scope` (PDF). It must never show or hint at pricing, or that it comes from a quote. Price columns are not fetched; `buildWorkScope` copies an allow-list of fields and cleans free text (amounts, price wording, Dekel codes, "הצעה" → "עבודה"). The preview page lists the changed texts on screen only. New fields that may hold free text must go through `cleanScopeText`. Photos are not checked.
 - **Custom pagination**: items are split across explicit `<Page>`s using `estimateItemHeight` / `estimateClosingBlockHeight` / `splitItemsForPages` and the `LAYOUT` constants + page budgets (`PAGE_USABLE=801`, overheads, safety margins). Style changes that affect item height must update `LAYOUT` so estimates stay in sync. Do not refactor this wholesale.
   - Layout candidates A / AC / B / C / D are scored and the lowest wins. **D** (terms-detached): when the whole closing block doesn't fit on the last items page but the totals do, the item table + totals stay together and exclusions + signature move to a closing page, so a lone item is never pushed onto a new page (user's choice, 2026-12-15).
   - `tests/quotePdf.test.ts` checks that the rendered page count equals the planned one. A mismatch means the height estimates are too low and react-pdf overflowed a page on its own.

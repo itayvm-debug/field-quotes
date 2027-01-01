@@ -10,6 +10,19 @@ export type ShareResult =
   | { status: 'no-support' }
   | { status: 'error'; message: string }
 
+// The two documents a quote can produce. The work scope goes to site supervisors, so
+// its link, filename and share text never mention a quote.
+export type QuoteDocument = 'quote' | 'work-scope'
+
+export const documentApiUrl = (quoteId: string, doc: QuoteDocument = 'quote') =>
+  `/api/quotes/${quoteId}/${doc === 'work-scope' ? 'work-scope' : 'pdf'}`
+
+// Format: natan-valdman-work-scope-{number}.pdf
+export function buildWorkScopeFilename(number: string | null | undefined): string {
+  const num = number ? number.replace(/[/\\:*?"<>|]/g, '').trim().slice(0, 60) : ''
+  return num ? `natan-valdman-work-scope-${num}.pdf` : 'natan-valdman-work-scope.pdf'
+}
+
 // Single source of truth for PDF filenames — used by the API route (Content-Disposition),
 // share helper (File object), and download helper.
 // Format: natan-valdman-price-quote-{quoteNumber}-ver{nn}.pdf
@@ -32,8 +45,9 @@ export async function prepareQuotePdfFile(
   clientName: string | null | undefined,
   companyName: string,
   revisionNumber?: number | null,
+  doc: QuoteDocument = 'quote',
 ): Promise<PreparedShare> {
-  const res = await fetch(`/api/quotes/${quoteId}/pdf`)
+  const res = await fetch(documentApiUrl(quoteId, doc))
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
 
   // arrayBuffer guarantees raw bytes; res.blob() may return empty MIME type on some browsers/iOS.
@@ -47,7 +61,9 @@ export async function prepareQuotePdfFile(
   }
 
   const pdfBlob = new Blob([arrayBuffer], { type: 'application/pdf' })
-  const filename = buildQuotePdfFilename(quoteNumber, revisionNumber)
+  const filename = doc === 'work-scope'
+    ? buildWorkScopeFilename(quoteNumber)
+    : buildQuotePdfFilename(quoteNumber, revisionNumber)
   const file = new File([pdfBlob], filename, { type: 'application/pdf' })
 
   // Diagnostics — intentionally not gated by NODE_ENV so they appear in production Safari console.
@@ -60,6 +76,14 @@ export async function prepareQuotePdfFile(
     fileType: file.type,
     fileSize: file.size,
   })
+
+  if (doc === 'work-scope') {
+    return {
+      file,
+      title: 'תכולת עבודה',
+      text: clientName ? `מצורפת תכולת עבודה — ${clientName}` : 'מצורפת תכולת עבודה',
+    }
+  }
 
   const title = 'הצעת מחיר'
   const textLines: string[] = []

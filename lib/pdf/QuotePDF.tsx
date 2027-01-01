@@ -711,7 +711,7 @@ function renderBoldText(rawText: string, style: any) {
 const NUMBERED_LINE_RE = /^(\d+)\.\s+(.+)$/
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function renderDescriptionBlock(rawText: string, style: any): React.ReactElement {
+export function renderDescriptionBlock(rawText: string, style: any): React.ReactElement {
   const lines = rawText.split(/\r?\n/)
   const hasNumbered = lines.some((l) => NUMBERED_LINE_RE.test(l.trim()))
 
@@ -756,7 +756,7 @@ export function stripBidiControlChars(text: string): string {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function renderNoteLines(rawText: string, style: any): React.ReactElement[] {
+export function renderNoteLines(rawText: string, style: any): React.ReactElement[] {
   const paras = parseNotes(rawText).filter((p) => p.text.trim())
   if (paras.length === 0) return []
   return [

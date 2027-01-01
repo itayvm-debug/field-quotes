@@ -438,6 +438,14 @@ export default async function QuoteViewPage({ params }: Props) {
           )}
         </div>
 
+        {/* Separate document for the site supervisor — no pricing */}
+        <Link
+          href={`/quotes/${id}/work-scope`}
+          className="block text-center py-3.5 border border-gray-200 rounded-2xl text-gray-700 font-semibold text-sm active:bg-gray-50 bg-white"
+        >
+          תכולת עבודה למנהל עבודה
+        </Link>
+
         {/* Approvals panel — accepted quotes only */}
         {quoteStatus === 'accepted' && (
           <QuoteApprovalsPanel quoteId={id} isAdmin={userRole === 'admin'} />
